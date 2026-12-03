@@ -193,7 +193,19 @@
       padding: clamp(1.25rem, 4vw, 2.2rem);
     }
 
+    .route-note {
+      margin: 1.1rem 0 0;
+      padding: 0.9rem 1rem;
+      border: 1px solid #f0d9a8;
+      border-radius: 9px;
+      background: #fdf7ea;
+      color: #5c4a1f;
+      font-size: 0.9rem;
+      line-height: 1.55;
+    }
+
     .results-card[hidden],
+    .route-note[hidden],
     .form-error[hidden] {
       display: none;
     }
@@ -425,7 +437,7 @@
 
         <p class="form-error" id="form-error" role="alert" hidden></p>
         <div class="form-actions">
-          <button class="calculate-button" type="submit">Calculate migration period</button>
+          <button class="calculate-button" id="calculate-button" type="button">Calculate migration period</button>
         </div>
       </form>
     </section>
@@ -446,6 +458,7 @@
 
       <h3 class="breakdown-heading">Financial periods included</h3>
       <ol class="period-list" id="period-list"></ol>
+      <p class="route-note" id="route-note" hidden></p>
       <a class="migration-link" id="migration-link" href="https://quickbooks.dataswitcher.com/">Continue to migration setup</a>
       <p class="disclaimer">This shows the default migration period only. It is not a price quote.</p>
     </section>
@@ -477,12 +490,26 @@
       { country: "canada", source: "Sage 50 Canada", destination: "quickbooks-online", region: "Canada" },
       { country: "canada", source: "Xero", destination: "quickbooks-online", region: "Canada" },
       { country: "usa", source: "Xero", destination: "quickbooks-online", region: "USA" },
-      { country: "usa", source: "Sage 50 Peachtree", destination: "quickbooks-online", region: "USA" },
+      {
+        country: "usa",
+        source: "Sage 50 Peachtree",
+        destination: "quickbooks-online",
+        region: "USA",
+        periodRule: "current-and-previous-financial-year",
+        note: "Peachtree migrations include a maximum of 2 financial years: the current and the previous one. " +
+          "If the file contains transactions dated in a future financial year, the 2 years become that future year and the current year. " +
+          "To migrate the full year just ended, submit the backup taken immediately before running the year-end in Peachtree."
+      },
       { country: "belgium", source: "Adsolut", destination: "exact", region: "Belgium" },
       { country: "belgium", source: "Expert/M", destination: "exact", region: "Belgium" },
       { country: "belgium", source: "Sage Bob", destination: "exact", region: "Belgium" },
       { country: "belgium", source: "Vero Count", destination: "exact", region: "Belgium" }
     ];
+
+    const periodRuleLabels = {
+      "current-financial-year": " - Current financial year only",
+      "current-and-previous-financial-year": " - Maximum of 2 financial years"
+    };
 
     const destinationNames = {
       "quickbooks-online": "QuickBooks Online",
@@ -576,9 +603,15 @@
 
     function calculatePeriods(yearEndMonth, today, periodRule) {
       const startMonth = (yearEndMonth + 1) % 12;
-      const startYear = periodRule === "current-financial-year"
-        ? today.getFullYear() - (startMonth > today.getMonth() ? 1 : 0)
-        : today.getFullYear() - 2;
+      const currentFinancialYearStart = today.getFullYear() - (startMonth > today.getMonth() ? 1 : 0);
+      let startYear;
+      if (periodRule === "current-financial-year") {
+        startYear = currentFinancialYearStart;
+      } else if (periodRule === "current-and-previous-financial-year") {
+        startYear = currentFinancialYearStart - 1;
+      } else {
+        startYear = today.getFullYear() - 2;
+      }
       const startDate = localDate(startYear, startMonth, 1);
       const periods = [];
       let periodStart = startDate;
@@ -625,8 +658,13 @@
     destinationSelect.addEventListener("change", clearMessagesAndResults);
     monthSelect.addEventListener("change", clearMessagesAndResults);
 
-    form.addEventListener("submit", event => {
-      event.preventDefault();
+    // The button runs the calculation directly rather than submitting the form,
+    // because sandboxed previews without "allow-forms" block form submission
+    // before the submit event fires.
+    form.addEventListener("submit", event => event.preventDefault());
+    document.getElementById("calculate-button").addEventListener("click", calculateMigrationPeriod);
+
+    function calculateMigrationPeriod() {
       clearMessagesAndResults();
 
       const requiredFields = [countrySelect, sourceSelect, destinationSelect, monthSelect];
@@ -660,7 +698,10 @@
         : `Exact Online (${selectedRoute.region})`;
 
       document.getElementById("route-summary").textContent =
-        `${selectedRoute.source} to ${destinationLabel}${selectedRoute.periodRule === "current-financial-year" ? " - Current financial year only" : ""}`;
+        `${selectedRoute.source} to ${destinationLabel}${periodRuleLabels[selectedRoute.periodRule] ?? ""}`;
+      const routeNote = document.getElementById("route-note");
+      routeNote.textContent = selectedRoute.note ?? "";
+      routeNote.hidden = !selectedRoute.note;
       const migrationLink = document.getElementById("migration-link");
       migrationLink.href = migrationUrls[selectedRoute.destination];
       migrationLink.textContent = "Continue to migration setup";
@@ -684,7 +725,7 @@
 
       results.hidden = false;
       results.focus();
-    });
+    }
   </script>
 </body>
 </html>
